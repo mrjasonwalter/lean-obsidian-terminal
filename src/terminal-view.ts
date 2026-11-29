@@ -172,6 +172,7 @@ export class TerminalView extends ItemView {
 
   private scheduleFit(): void {
     this.cancelFit();
+    this.tabManager?.updateTabCrowding();
     const win = this.viewContainer?.win;
     if (!win || !this.tabManager) return;
     this.resizeWindow = win;
@@ -192,6 +193,8 @@ export class TerminalView extends ItemView {
       if (container.style.paddingBottom !== padding) container.style.paddingBottom = padding;
       // A layout update must not steal focus from a command palette or another pane.
       this.tabManager.fitActive();
+      // The tab bar may have changed width or just become visible: re-check the fades.
+      this.tabManager.refreshTabOverflow();
     }, 100);
   }
 
