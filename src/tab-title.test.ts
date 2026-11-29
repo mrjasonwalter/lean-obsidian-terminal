@@ -50,10 +50,19 @@ describe("displayName", () => {
   });
   it("a session name shows with the live glyph", () => {
     expect(displayName({ ...base, sessionName: "sess", title: "\u2810 Topic" }, true)).toBe("\u2810 sess");
-    expect(displayName({ ...base, name: "mine", userNamed: true, sessionName: "sess", title: "\u2733 Topic" }, true)).toBe("\u2733 sess");
+    expect(displayName({ ...base, name: "mine", userNamed: true, sessionName: "sess", title: "\u2733 Topic" }, true)).toBe("\u2733\ufe0e sess");
   });
   it("after the session, the tab's own name comes back", () => {
     expect(displayName({ ...base, name: "mine", userNamed: true, title: "Tech" }, true)).toBe("mine");
+  });
+  it("the idle star asks for its black-and-white text form", () => {
+    expect(displayName({ ...base, title: "\u2733 Topic" }, true)).toBe("\u2733\ufe0e Topic · Tech");
+    expect(displayName({ ...base, title: "\u2733\ufe0f Topic" }, true)).toBe("\u2733\ufe0e Topic · Tech");
+    expect(displayName({ ...base, title: "\u2733\ufe0e Topic" }, true)).toBe("\u2733\ufe0e Topic · Tech");
+    expect(displayName({ ...base, title: "\u2810 Topic" }, true)).toBe("\u2810 Topic · Tech");
+  });
+  it("a user name is never changed", () => {
+    expect(displayName({ ...base, name: "\u2733 mine", userNamed: true, title: "Tech" }, true)).toBe("\u2733 mine");
   });
   it("a session name that starts with a glyph doesn't get two", () => {
     expect(displayName({ ...base, sessionName: "\u2733 sess", title: "\u2810 Topic" }, true)).toBe("\u2810 sess");

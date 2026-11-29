@@ -65,6 +65,19 @@ export interface TabNameInput {
  * or the base name.
  */
 export function displayName(s: TabNameInput, useTitles: boolean): string {
+  const shown = rawDisplayName(s, useTitles);
+  return useTitles && s.title && leadingGlyph(s.title) ? monochromeGlyph(shown) : shown;
+}
+
+/**
+ * Claude Code's idle glyph ✳ (U+2733) has a colour emoji form that fonts often
+ * pick; add the text-presentation selector (U+FE0E) so it draws in black and white.
+ */
+export function monochromeGlyph(text: string): string {
+  return text.replace(/^(\s*)\u2733[\uFE0E\uFE0F]?/u, "$1\u2733\uFE0E");
+}
+
+function rawDisplayName(s: TabNameInput, useTitles: boolean): string {
   if (!useTitles) return s.name;
   const glyph = s.title ? leadingGlyph(s.title) : "";
   if (glyph) {
