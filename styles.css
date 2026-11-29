@@ -438,6 +438,9 @@
 /* Constrain xterm to container */
 .workspace-leaf-content[data-type="terminal-view"] .terminal-session .xterm {
   height: 100%;
+  /* Inner padding: the fit addon subtracts .xterm padding when sizing rows and columns. */
+  box-sizing: border-box;
+  padding: var(--lean-terminal-padding, var(--size-4-2) 0 var(--size-4-1) var(--size-4-3));
 }
 
 /* Scrollbar styling — display:block overrides Obsidian's global scrollbar hide */
