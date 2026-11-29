@@ -249,6 +249,24 @@ function isImagePath(path: string): boolean {
 }
 
 /**
+ * A label's max-width once its 150 ms slide has finished. getComputedStyle gives
+ * the mid-slide value, which right after a tab switch is still the old cap; the
+ * crowding check would then flip on every other switch.
+ */
+function settledMaxWidth(label: HTMLElement): number {
+  const anims = typeof label.getAnimations === "function" ? label.getAnimations() : [];
+  for (const a of anims) {
+    if ((a as CSSTransition).transitionProperty !== "max-width") continue;
+    // Duck-typed, not instanceof: a popout window has its own KeyframeEffect.
+    const frames = (a.effect as KeyframeEffect | null)?.getKeyframes?.();
+    if (!frames?.length) continue;
+    const end = frames[frames.length - 1].maxWidth;
+    if (typeof end === "string") return parseFloat(end) || Infinity;
+  }
+  return parseFloat(getComputedStyle(label).maxWidth) || Infinity;
+}
+
+/**
  * Wrap text in bracketed-paste markers (ESC[200~ … ESC[201~). A raw `pty.write`
  * arrives as individually typed characters; CLI apps like Claude Code only treat
  * an incoming file path as a pasted image attachment when it is delivered as a
@@ -1410,7 +1428,7 @@ export class TerminalTabManager {
       bar.removeClass("is-crowded");
       return;
     }
-    const fullCap = parseFloat(getComputedStyle(activeLabel).maxWidth) || Infinity;
+    const fullCap = settledMaxWidth(activeLabel);
     const children = Array.from(bar.children) as HTMLElement[];
     let needed = (parseFloat(barStyle.columnGap) || 0) * Math.max(0, children.length - 1);
     for (const el of children) {
