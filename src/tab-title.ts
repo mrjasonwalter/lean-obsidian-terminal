@@ -17,6 +17,11 @@ export function isDefaultName(name: string): boolean {
   return /^Terminal \d+$/.test(name);
 }
 
+/** The auto-generated name for tab number `n`. */
+export function defaultTabName(n: number | string): string {
+  return `Terminal ${n}`;
+}
+
 /** Last path segment of a folder path; "" for the root or an empty path. */
 export function folderLabel(cwd: string): string {
   const parts = cwd.split(/[\\/]+/).filter((p) => p.length > 0);
@@ -62,6 +67,11 @@ export function leadingGlyph(text: string): string {
   return text.match(STATUS_GLYPH)?.[1] ?? "";
 }
 
+/** True when the title starts with a status glyph: a program such as Claude Code is running. */
+export function hasStatusGlyph(title: string | undefined): boolean {
+  return leadingGlyph(title ?? "") !== "";
+}
+
 const STATUS_GLYPH = /^\s*([\u2800-\u28FF\u2722\u2733\u2736\u273B\u273D\u00B7])/u;
 
 const LEADING_SYMBOLS = /^(?:[^\p{L}\p{N} -~]|\s)+/u;
@@ -85,21 +95,34 @@ export interface TabNameInput {
  * or the base name.
  */
 export function displayName(s: TabNameInput, useTitles: boolean): string {
-  const shown = rawDisplayName(s, useTitles);
-  return useTitles && s.title && leadingGlyph(s.title) ? monochromeGlyph(shown) : shown;
+  const glyph = useTitles ? leadingGlyph(s.title ?? "") : "";
+  const shown = rawDisplayName(s, useTitles, glyph);
+  return glyph ? monochromeGlyph(shown) : shown;
+}
+
+/**
+ * What the rename box starts with, and whether the rename names a running
+ * session (status glyph showing) rather than the tab. The box never holds the
+ * status glyph or the " · Folder" suffix.
+ */
+export function renameBoxText(s: TabNameInput, useTitles: boolean): { text: string; inSession: boolean } {
+  const inSession = useTitles && hasStatusGlyph(s.title);
+  const bareTitle = stripLeadingSymbols(s.title ?? "") || folderLabel(s.liveCwd ?? s.cwd) || s.name;
+  if (inSession) return { text: s.sessionName ?? bareTitle, inSession };
+  if (s.userNamed) return { text: s.name, inSession };
+  return { text: useTitles && s.title ? bareTitle : displayName(s, useTitles), inSession };
 }
 
 /**
  * Claude Code's idle glyph ✳ (U+2733) has a colour emoji form that fonts often
  * pick; add the text-presentation selector (U+FE0E) so it draws in black and white.
  */
-export function monochromeGlyph(text: string): string {
+function monochromeGlyph(text: string): string {
   return text.replace(/^(\s*)\u2733[\uFE0E\uFE0F]?/u, "$1\u2733\uFE0E");
 }
 
-function rawDisplayName(s: TabNameInput, useTitles: boolean): string {
+function rawDisplayName(s: TabNameInput, useTitles: boolean, glyph: string): string {
   if (!useTitles) return s.name;
-  const glyph = s.title ? leadingGlyph(s.title) : "";
   if (glyph) {
     if (s.sessionName) return `${glyph} ${stripLeadingSymbols(s.sessionName) || s.sessionName}`;
   } else if (s.userNamed) {
