@@ -254,9 +254,12 @@
   border-left: 2px solid var(--interactive-accent);
 }
 
+/* The active tab never shrinks: it keeps its text width, up to the label cap.
+   Only inactive tabs shrink when the bar is crowded. */
 .workspace-leaf-content[data-type="terminal-view"] .terminal-tab.active {
   background-color: var(--background-modifier-hover);
   color: var(--text-normal);
+  flex-shrink: 0;
 }
 
 .workspace-leaf-content[data-type="terminal-view"] .terminal-tab-label {
@@ -273,16 +276,6 @@
    inactive labels drop to the smaller cap. */
 .workspace-leaf-content[data-type="terminal-view"] .terminal-tab-bar.is-crowded .terminal-tab:not(.active) .terminal-tab-label {
   max-width: var(--lean-terminal-tab-label-max-width-inactive, 10ch);
-}
-
-.workspace-leaf-content[data-type="terminal-view"] .terminal-tab.active .terminal-tab-label {
-  max-width: var(--lean-terminal-tab-label-max-width, 16ch);
-}
-
-/* The active tab never shrinks: it keeps its text width, up to the label cap.
-   Only inactive tabs shrink when the bar is crowded. */
-.workspace-leaf-content[data-type="terminal-view"] .terminal-tab.active {
-  flex-shrink: 0;
 }
 
 /* Long names fade out instead of ending in an ellipsis. The class is added by
@@ -312,7 +305,7 @@
 
 .workspace-leaf-content[data-type="terminal-view"] .terminal-new-tab {
   margin: 1px;
-  padding: 3px 8px 3px 8px;
+  padding: 3px 8px;
   border: 1px solid transparent;
   border-radius: var(--tab-radius);
   cursor: pointer;

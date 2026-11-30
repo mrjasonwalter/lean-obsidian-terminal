@@ -1702,8 +1702,7 @@ export class TerminalTabManager {
     });
     if (this.sessions.some((s) => !tabs.has(s.id))) return false;
     for (const [id, tab] of tabs) tab.classList.toggle("active", id === this.activeId);
-    this.updateTabCrowding();
-    this.tabBarEl.querySelectorAll<HTMLElement>(".terminal-tab-label").forEach((l) => this.markOverflow(l));
+    this.relayoutTabBar();
     return true;
   }
 
@@ -1715,14 +1714,10 @@ export class TerminalTabManager {
   updateTabCrowding(): void {
     const bar = this.tabBarEl;
     const barStyle = getComputedStyle(bar);
-    if (barStyle.flexDirection.startsWith("column")) {
-      bar.removeClass("is-crowded");
-      return;
-    }
     const activeLabel =
       bar.querySelector<HTMLElement>(".terminal-tab.active .terminal-tab-label") ??
       bar.querySelector<HTMLElement>(".terminal-tab-label");
-    if (!activeLabel) {
+    if (barStyle.flexDirection.startsWith("column") || !activeLabel) {
       bar.removeClass("is-crowded");
       return;
     }
@@ -1737,6 +1732,12 @@ export class TerminalTabManager {
     }
     const available = bar.clientWidth - (parseFloat(barStyle.paddingLeft) || 0) - (parseFloat(barStyle.paddingRight) || 0);
     bar.toggleClass("is-crowded", needed > available + 0.5);
+  }
+
+  /** Re-measure the bar: the crowding class first, then each label's fade. */
+  private relayoutTabBar(): void {
+    this.updateTabCrowding();
+    this.refreshTabOverflow();
   }
 
   /** Re-check every label's fade, e.g. after the view is resized or shown again. */
@@ -2026,7 +2027,6 @@ export class TerminalTabManager {
     addBtn.addEventListener("click", () => this.createTab());
 
     // Measure after the whole bar is built, so layout is read once.
-    this.updateTabCrowding();
-    this.tabBarEl.querySelectorAll<HTMLElement>(".terminal-tab-label").forEach((l) => this.markOverflow(l));
+    this.relayoutTabBar();
   }
 }
