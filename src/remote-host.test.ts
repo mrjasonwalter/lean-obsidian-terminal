@@ -49,9 +49,12 @@ describe("pickRemoteHost", () => {
   it("two ssh children means local", () => {
     expect(pickRemoteHost(ps("300 100 300 300 ssh imac", "301 100 300 300 ssh other"), SHELL)).toBeNull();
   });
-  it("routing options and remote commands fall back", () => {
+  it("routing options fall back", () => {
     expect(pickRemoteHost("300 100 300 300 ssh -p2222 imac", SHELL)).toBeNull();
-    expect(pickRemoteHost("300 100 300 300 ssh imac ls", SHELL)).toBeNull();
+  });
+  it("a remote command still counts as that host (imactech)", () => {
+    expect(pickRemoteHost(`300 100 300 300 ssh -t imac zsh -ic "cd ~/x && claude"`, SHELL)).toBe("imac");
+    expect(pickRemoteHost("300 100 300 300 ssh imac ls", SHELL)).toBe("imac");
   });
   it("handles -p2222 vs -tt hosts when no routing options", () => {
     expect(pickRemoteHost("300 100 300 300 ssh -tt imac", SHELL)).toBe("imac");

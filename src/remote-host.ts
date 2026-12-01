@@ -73,7 +73,8 @@ export function pickRemoteHost(psText: string, shellPid: number): string | null 
   const base = (tokens[0] ?? "").split("/").pop();
   if (base !== "ssh") return null;
   const parsed = parseSshArgs(tokens.slice(1));
-  if (!parsed || parsed.hasRoutingOptions || parsed.hasRemoteCommand) return null;
+  // A remote command (`ssh -t imac 'zsh -ic "… claude"'`) still runs on the same host, so it is allowed.
+  if (!parsed || parsed.hasRoutingOptions) return null;
   return parsed.host;
 }
 
