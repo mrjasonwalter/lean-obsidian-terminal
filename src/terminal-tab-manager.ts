@@ -24,6 +24,7 @@ import {
 import { encodeProjectDir } from "./claude-sessions";
 import { PasteConfirmModal } from "./paste-confirm-modal";
 import { requireNode, nodeProcess } from "./node-api";
+import { copyToRemote } from "./remote-drop";
 import { isObsidianDark } from "./themes";
 import { mixHex } from "./color-utils";
 import { findTabColor, DEFAULT_TINT_STRENGTH, MAX_TINT_STRENGTH } from "./tab-colors";
@@ -295,11 +296,11 @@ let pasteImageCounter = 0;
  * The temp file is deleted after a short delay: the receiving app reads the
  * image as soon as the path is pasted, so it is no longer needed afterwards.
  */
-function pasteClipboardImage(pty: PtyManager): boolean {
+async function pasteClipboardImage(pty: PtyManager): Promise<void> {
   try {
     const { clipboard } = window.require("electron") as ElectronWithClipboard;
     const image = clipboard.readImage();
-    if (!image || image.isEmpty()) return false;
+    if (!image || image.isEmpty()) return;
     const os = window.require("os") as { tmpdir(): string };
     const fs = window.require("fs") as {
       writeFileSync(p: string, d: Uint8Array, opts?: { mode?: number }): void;
@@ -309,16 +310,22 @@ function pasteClipboardImage(pty: PtyManager): boolean {
     const name = `lean-terminal-paste-${Date.now()}-${pasteImageCounter++}.png`;
     const file = path.join(os.tmpdir(), name);
     fs.writeFileSync(file, image.toPNG(), { mode: 0o600 });
-    pty.write(bracketedPaste(file));
-    window.setTimeout(() => {
+    const cleanup = () => {
       try { fs.unlinkSync(file); } catch (e) {
         console.warn("[lean-terminal] temp file cleanup failed:", e);
       }
-    }, 30000);
-    return true;
+    };
+    // In an interactive ssh tab the image is copied to that host and its path pasted there.
+    const remote = await copyToRemote(pty.pid, file);
+    if (remote) {
+      pty.write(bracketedPaste(remote));
+      cleanup();
+      return;
+    }
+    pty.write(bracketedPaste(file));
+    window.setTimeout(cleanup, 30000);
   } catch (err) {
     console.warn("[lean-terminal] Image paste failed:", err);
-    return false;
   }
 }
 
@@ -1034,14 +1041,22 @@ export class TerminalTabManager {
     containerEl.addEventListener("drop", (e) => {
       e.preventDefault();
       hideLabel();
+      // Everything that reads the event or Obsidian's drag state happens before any await.
+      const internalDrag = !!(this.app as AppWithDrag).dragManager?.draggable?.file;
       const path = extractDropPath(e, this.app);
       if (!path) return;
-      // Both kinds are inserted quoted for the shell: a bare name such as `a$(calc).png`
-      // would run as code on Enter. Images go in as a bracketed paste so a TUI such as
-      // Claude Code attaches them; other files are typed in.
-      const quoted = quotePath(path, pty.shellPath);
-      if (quoted === null) new Notice("Could not safely quote this file name for the shell.");
-      else pty.write(isImagePath(path) ? bracketedPaste(quoted) : quoted);
+      void (async () => {
+        // In an interactive ssh tab an OS file drop is copied to that host and its path pasted.
+        // Vault-note drags keep the original path.
+        const remote = internalDrag ? null : await copyToRemote(pty.pid, path);
+        const target = remote ?? path;
+        // Both kinds are inserted quoted for the shell: a bare name such as `a$(calc).png`
+        // would run as code on Enter. Images go in as a bracketed paste so a TUI such as
+        // Claude Code attaches them; other files are typed in.
+        const quoted = quotePath(target, pty.shellPath);
+        if (quoted === null) new Notice("Could not safely quote this file name for the shell.");
+        else pty.write(isImagePath(target) ? bracketedPaste(quoted) : quoted);
+      })();
     });
 
     return dragLabel;
@@ -1229,9 +1244,9 @@ export class TerminalTabManager {
         // applies bracketed paste and line-ending rules like a real terminal.
         navigator.clipboard.readText().then((text) => {
           if (text) this.pasteText(s, text);
-          else pasteClipboardImage(s.pty);
+          else void pasteClipboardImage(s.pty);
         }).catch(() => {
-          pasteClipboardImage(s.pty);
+          void pasteClipboardImage(s.pty);
         });
         return false;
       }

@@ -14,6 +14,7 @@
 
 export interface FsStats {
   mtime: Date;
+  size: number;
   isFile(): boolean;
   isDirectory(): boolean;
 }
@@ -54,6 +55,7 @@ export interface PathApi {
 export interface ExecFileOptions {
   encoding?: "utf8";
   timeout?: number;
+  maxBuffer?: number;
   windowsHide?: boolean;
   env?: Record<string, string | undefined>;
 }
