@@ -52,6 +52,10 @@ describe("pickRemoteHost", () => {
   it("routing options fall back", () => {
     expect(pickRemoteHost("300 100 300 300 ssh -p2222 imac", SHELL)).toBeNull();
   });
+  it("options right after the host fall back", () => {
+    expect(pickRemoteHost("300 100 300 300 ssh imac -p 2222", SHELL)).toBeNull();
+    expect(pickRemoteHost("300 100 300 300 ssh imac -J jump", SHELL)).toBeNull();
+  });
   it("a remote command still counts as that host (imactech)", () => {
     expect(pickRemoteHost(`300 100 300 300 ssh -t imac zsh -ic "cd ~/x && claude"`, SHELL)).toBe("imac");
     expect(pickRemoteHost("300 100 300 300 ssh imac ls", SHELL)).toBe("imac");

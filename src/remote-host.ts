@@ -40,6 +40,9 @@ export function parseSshArgs(tokens: string[]): SshArgs | null {
   }
   const host = tokens[i];
   if (!host || host.startsWith("-") || !HOST_RE.test(host)) return null;
+  // ssh re-parses options placed right after the host (`ssh imac -p 2222`); treat them as routing options.
+  const after = tokens[i + 1];
+  if (after !== undefined && after.startsWith("-") && after !== "-") routing = true;
   return { host, hasRoutingOptions: routing, hasRemoteCommand: i + 1 < tokens.length };
 }
 
