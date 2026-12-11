@@ -861,6 +861,9 @@ export class TerminalTabManager {
       // Search shortcut
       if (matchesShortcut(e, this.settings.searchShortcut, Platform.isMacOS)) {
         e.preventDefault();
+        // Keep a handled shortcut from bubbling on. Obsidian's own hotkeys listen in
+        // the capture phase, so a bound one has already run before this handler.
+        e.stopPropagation();
         const s = this.sessions.find((s) => s.id === id);
         if (s) s.toggleSearch();
         return false;
