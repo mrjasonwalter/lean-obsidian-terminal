@@ -72,7 +72,7 @@ export function hasStatusGlyph(title: string | undefined): boolean {
   return leadingGlyph(title ?? "") !== "";
 }
 
-const STATUS_GLYPH = /^\s*([\u2800-\u28FF\u2722\u2733\u2736\u273B\u273D\u00B7])/u;
+const STATUS_GLYPH = /^\s*([\u2800-\u28FF\u2722\u2733\u2736\u273B\u273D\u00B7\u25D0-\u25D3])/u;
 
 const LEADING_SYMBOLS = /^(?:[^\p{L}\p{N} -~]|\s)+/u;
 
@@ -122,4 +122,47 @@ export function renameBoxText(s: TabNameInput, useTitles: boolean): { text: stri
   if (inSession) return { text: s.sessionName ?? bareTitle, inSession };
   if (s.userNamed) return { text: s.name, inSession };
   return { text: useTitles && s.title ? bareTitle : displayName(s, useTitles), inSession };
+}
+
+/** Shells whose executable path or bare name is a default window title, not a topic. */
+const SHELL_NAMES = new Set(["powershell", "pwsh", "cmd", "bash", "zsh", "fish", "sh", "dash", "nu"]);
+
+function programName(path: string): string {
+  return (path.split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.exe$/, "");
+}
+
+/**
+ * True when the title is only the shell naming itself: its executable path (what
+ * ConPTY sends at startup; cmd appends " - <command>") or its bare name. A title
+ * with a status glyph is always a program's own.
+ */
+function isShellTitle(title: string, shellPath: string): boolean {
+  if (hasStatusGlyph(title)) return false;
+  const own = programName(shellPath);
+  const text = title.replace(/^Administrator: /, "");
+  if (!/^(?:[A-Za-z]:[\\/]|[\\/])/.test(text)) return own !== "" && text.toLowerCase().replace(/\.exe$/, "") === own;
+  const path = /^(.*?\.exe)(?: - .*)?$/i.exec(text)?.[1] ?? text;
+  const name = programName(path);
+  return name === own || SHELL_NAMES.has(name);
+}
+
+/** The tab title for a raw OSC 0/2 string, or undefined when it names only the shell. */
+export function titleFrom(raw: string, shellPath: string): string | undefined {
+  const title = sanitizeTitle(raw);
+  return isShellTitle(title, shellPath) ? undefined : title;
+}
+
+/**
+ * The shell is back at its prompt (OSC 133), so a title that still has a status
+ * glyph belongs to a program that has exited: drop it and the session name.
+ * Only the shell scripts' own marks count ("A" and "D;<exit>"): Claude Code marks
+ * its turns with "A;redraw=0" and a bare "D" while it is still running.
+ * Returns true when something was dropped.
+ */
+export function clearExitedTitle(s: { title?: string; sessionName?: string }, mark: string): boolean {
+  if (mark !== "A" && !mark.startsWith("D;")) return false;
+  if (!hasStatusGlyph(s.title)) return false;
+  s.title = undefined;
+  s.sessionName = undefined;
+  return true;
 }

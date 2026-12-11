@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sanitizeTitle, isDefaultName, defaultTabName, hasStatusGlyph, renameBoxText, folderLabel, displayName, stripLeadingSymbols, leadingGlyph, parseOsc7 } from "./tab-title";
+import { sanitizeTitle, titleFrom, clearExitedTitle, isDefaultName, defaultTabName, hasStatusGlyph, renameBoxText, folderLabel, displayName, stripLeadingSymbols, leadingGlyph, parseOsc7 } from "./tab-title";
 
 describe("sanitizeTitle", () => {
   it("removes control characters and escape bytes", () => {
@@ -194,5 +194,57 @@ describe("renameBoxText", () => {
   it("with titles off it starts from the shown name", () => {
     expect(renameBoxText({ ...base, title: "Topic" }, false)).toEqual({ text: "Terminal 2", inSession: false });
     expect(renameBoxText({ ...base, title: "⠐ Topic" }, false).inSession).toBe(false);
+  });
+});
+
+describe("titleFrom: shell paths and names are not tab titles", () => {
+  const PWSH = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+  const CMDEXE = "C:\\WINDOWS\\system32\\cmd.exe";
+  it.each([
+    [PWSH, PWSH],
+    ["C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "powershell.exe"],
+    [`Administrator: ${PWSH}`, PWSH],
+    [`${CMDEXE} - ping  example.com`, CMDEXE],
+    ["/bin/zsh", "/bin/zsh"],
+    ["zsh", "/bin/zsh"],
+    ["pwsh.exe", PWSH],
+  ])("drops %j", (title, shell) => {
+    expect(titleFrom(title, shell)).toBeUndefined();
+  });
+  it.each([
+    ["\u2733 zsh", "/bin/zsh"],
+    ["~/Code/zsh-tools", "/bin/zsh"],
+    ["/Users/me/Code", "/bin/zsh"],
+    ["vim notes.md", "/bin/zsh"],
+    ["Windows PowerShell notes", PWSH],
+    ["~/dotfiles/zsh", "/bin/zsh"],
+    ["user@host:~/src/zsh", "/bin/zsh"],
+  ])("keeps %j", (title, shell) => {
+    expect(titleFrom(title, shell)).toBe(title);
+  });
+});
+
+describe("clearExitedTitle", () => {
+  const running = () => ({ title: "\u2733 Fix tabs" as string | undefined, sessionName: "mine" as string | undefined });
+  it.each(["A", "D;0", "D;130"])("clears a glyph title and session name on the shell's %j", (mark) => {
+    const s = running();
+    expect(clearExitedTitle(s, mark)).toBe(true);
+    expect(s).toEqual({ title: undefined, sessionName: undefined });
+  });
+  it.each(["B", "C", "D", "A;redraw=0"])("ignores %j (Claude Code marks its own turns)", (mark) => {
+    const s = running();
+    expect(clearExitedTitle(s, mark)).toBe(false);
+    expect(s).toEqual(running());
+  });
+  it("leaves a title without a glyph alone", () => {
+    const s = { title: "~/Code", sessionName: undefined };
+    expect(clearExitedTitle(s, "A")).toBe(false);
+    expect(s.title).toBe("~/Code");
+  });
+});
+
+describe("half-circle status glyphs", () => {
+  it.each(["\u25D0", "\u25D1", "\u25D2", "\u25D3"])("%s counts as a status glyph", (g) => {
+    expect(leadingGlyph(`${g} Working`)).toBe(g);
   });
 });

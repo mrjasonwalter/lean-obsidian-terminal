@@ -1,5 +1,5 @@
 import { Notice, App, FileSystemAdapter, TFile } from "obsidian";
-import { sanitizeTitle, isDefaultName, defaultTabName, displayName, stripLeadingSymbols, hasStatusGlyph, renameBoxText, parseOsc7 } from "./tab-title";
+import { isDefaultName, defaultTabName, displayName, stripLeadingSymbols, hasStatusGlyph, renameBoxText, parseOsc7, titleFrom, clearExitedTitle } from "./tab-title";
 import type { AppWithDrag, ElectronWithWebUtils, ElectronWithClipboard, FileWithPath } from "./obsidian-internals";
 import { Terminal, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -453,7 +453,9 @@ export class TerminalTabManager {
 
   /** Capture a session's current state as a SavedTab (used on close for recents). */
   private captureSession(session: TerminalSession): SavedTab {
+    const shown = this.tabDisplayName(session);
     return {
+      lastLabel: stripLeadingSymbols(shown) || shown,
       name: session.name,
       color: session.color,
       cwd: session.cwd,
@@ -1150,10 +1152,18 @@ export class TerminalTabManager {
     // renderTabBar per change would thrash when Claude animates its title.
     session.parserDisposables.push(
       terminal.onTitleChange((t) => {
-        session.title = sanitizeTitle(t);
+        session.title = titleFrom(t, session.pty.shellPath);
         // The program that set a status glyph has exited: its session name no longer applies.
         if (session.sessionName && !hasStatusGlyph(session.title)) session.sessionName = undefined;
         this.updateTabLabel(session);
+      })
+    );
+
+    // Back at the shell prompt: a glyph title left by an exited program is stale.
+    session.parserDisposables.push(
+      terminal.parser.registerOscHandler(133, (data) => {
+        if (clearExitedTitle(session, data)) this.updateTabLabel(session);
+        return false;
       })
     );
 

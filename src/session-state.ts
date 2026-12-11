@@ -29,6 +29,8 @@ export interface SavedTab {
    * title. Absent in older saved layouts (a non-default name implies true).
    */
   userNamed?: boolean;
+  /** The label the tab showed when captured, without a status glyph. Display only. */
+  lastLabel?: string;
 }
 
 export interface SavedViewState {
