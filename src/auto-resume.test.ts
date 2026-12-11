@@ -332,3 +332,103 @@ describe("planResumeSpawn normalises every incoming resume command", () => {
     expect(notices).toEqual([]);
   });
 });
+
+describe("a resume folder that is not available", () => {
+  type Plan = (o: unknown, cwd: string, isDir: (p: string) => boolean) => {
+    resume: { resumeCommand?: string; resumeCwd?: string; resumePid?: number };
+    sessionCwd: string;
+    autoRun?: boolean;
+  };
+  const plan = (isDir: (p: string) => boolean, feature = true) => {
+    const mgr = Object.create(TerminalTabManager.prototype) as Record<string, unknown>;
+    mgr.resumeFeatureOn = () => feature;
+    mgr.cwd = "/v";
+    const fn = (TerminalTabManager.prototype as unknown as { planResumeSpawn: Plan }).planResumeSpawn;
+    return fn.call(mgr, { resumeCommand: CMD, resumeCwd: "/Volumes/late", resumePid: 7 }, "/v", isDir);
+  };
+  beforeEach(() => { vi.spyOn(console, "warn").mockImplementation(() => undefined); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("keeps the stored resume, skips only this run and shows the Notice", () => {
+    const r = plan(() => false);
+    expect(r.resume).toEqual({ resumeCommand: CMD, resumeCwd: "/Volumes/late", resumePid: 7 });
+    expect(r.autoRun).toBe(false);
+    expect(r.sessionCwd).toBe("/v");
+    expect(notices).toEqual(["Claude folder not available: /Volumes/late. Not resumed."]);
+  });
+  it("runs the resume when the folder is there", () => {
+    expect(plan(() => true).autoRun).toBe(true);
+  });
+  it("gives a command with no folder (picker, link) the tab's, so turning the setting off drops it", () => {
+    const mgr = Object.create(TerminalTabManager.prototype) as Record<string, unknown>;
+    mgr.resumeFeatureOn = () => true;
+    mgr.cwd = "/v";
+    const fn = (TerminalTabManager.prototype as unknown as { planResumeSpawn: Plan }).planResumeSpawn;
+    const first = fn.call(mgr, { resumeCommand: CMD, cwd: "/v/Tech" }, "/v/Tech", () => true);
+    expect(first.resume.resumeCwd).toBe("/v/Tech");
+    expect(first.autoRun).toBe(true);
+    mgr.resumeFeatureOn = () => false;
+    const later = fn.call(mgr, first.resume, "/v/Tech", () => true);
+    expect(later.resume.resumeCommand).toBeUndefined();
+  });
+  it("drops a tracked resume on restore when the setting is off", () => {
+    const r = plan(() => true, false);
+    expect(r.resume.resumeCommand).toBeUndefined();
+    expect(notices).toEqual([]);
+  });
+});
+
+describe("setting turned off while tabs are tracked", () => {
+  function tracked(feature: boolean) {
+    const handlers: Handler[] = [];
+    const mgr = Object.create(TerminalTabManager.prototype) as Record<string, unknown>;
+    const session = {
+      resumeCommand: CMD as string | undefined, resumeCwd: "/v/Tech" as string | undefined,
+      resumePid: 60 as number | undefined, claude: new ResumeTracker(), pty: { pid: 50 },
+      parserDisposables: [] as unknown[],
+    };
+    let titleChange = () => {};
+    const terminal = {
+      parser: { registerOscHandler: (_n: number, h: Handler) => { handlers.push(h); return { dispose: () => {} }; } },
+      onTitleChange: (cb: () => void) => { titleChange = cb; return { dispose: () => {} }; },
+    };
+    const readPsTable = vi.fn(() => Promise.resolve(new Map<number, number[]>()));
+    mgr.resumeFeatureOn = () => feature;
+    mgr.requestSaveLayout = vi.fn();
+    mgr.resumeClaims = new ResumeClaims();
+    mgr.sessions = [session];
+    mgr.claudePollThrottle = () => true;
+    mgr.startClaudePoller = () => {};
+    mgr.readPsTable = readPsTable;
+    mgr.readClaudeRecord = () => null;
+    (TerminalTabManager.prototype as unknown as Record<string, (s: unknown, t: unknown) => void>)
+      .installClaudeTracking.call(mgr, session, terminal);
+    const poll = () => (TerminalTabManager.prototype as unknown as { pollClaude: () => Promise<void> }).pollClaude.call(mgr);
+    return { session, handlers, poll, readPsTable, titleChange: () => titleChange() };
+  }
+
+  it("the poller runs no ps and drops what it had collected", async () => {
+    const t = tracked(false);
+    await t.poll();
+    expect(t.readPsTable).not.toHaveBeenCalled();
+    expect(t.session.resumeCommand).toBeUndefined();
+    expect(t.session.resumeCwd).toBeUndefined();
+  });
+  it("keeps a one-off resume command that has no stored folder", async () => {
+    const t = tracked(false);
+    t.session.resumeCwd = undefined;
+    await t.poll();
+    expect(t.session.resumeCommand).toBe(CMD);
+  });
+  it("the OSC 133 handler ignores prompt marks", () => {
+    const t = tracked(false);
+    t.session.claude.onRecord();
+    t.handlers.forEach((h) => h("A"));
+    expect(t.session.resumeCommand).toBe(CMD);
+  });
+  it("still polls when the setting is on", async () => {
+    const t = tracked(true);
+    await t.poll();
+    expect(t.readPsTable).toHaveBeenCalledOnce();
+  });
+});

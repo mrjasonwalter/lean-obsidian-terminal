@@ -259,3 +259,22 @@ describe("resume command helpers", () => {
     expect(resumeSupported({ resumeClaudeOnRestore: false }, "linux")).toBe(false);
   });
 });
+
+describe("procStart under a non-UTC timezone", () => {
+  const ID = "ba1b35f6-3dca-44df-b1c1-3577191339f9";
+  const files = [{ pid: 9, sessionId: ID, procStart: "Sun Nov 29 10:38:42 2026" }];
+  const probe = (lstart: string) => ({ alive: () => true, lstart: () => lstart });
+
+  it("reads both strings as UTC whatever the machine's zone", () => {
+    const before = process.env.TZ;
+    process.env.TZ = "Africa/Johannesburg";
+    try {
+      expect(new Date(2026, 10, 29, 12).getTimezoneOffset()).toBe(-120);
+      expect(parseProcStart(files[0].procStart)).toBe(Date.UTC(2026, 10, 29, 10, 38, 42));
+      expect(guardDecision(ID, undefined, files, probe("Sun Nov 29 10:38:42 2026"))).toBe("skip");
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+});

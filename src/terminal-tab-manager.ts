@@ -726,13 +726,26 @@ export class TerminalTabManager {
   private async pollClaude(): Promise<void> {
     if (this.claudePollBusy) return;
     if (this.sessions.length === 0) { this.stopClaudePoller(); return; }
+    if (!this.resumeFeatureOn()) { this.dropTrackedResumes(); return; }
     this.claudePollBusy = true;
     try {
       const table = await this.readPsTable();
-      if (!table) return;
+      // The setting can be turned off while `ps` runs.
+      if (!table || !this.resumeFeatureOn()) return;
       for (const session of [...this.sessions]) this.applyClaudeRecord(session, table);
     } finally {
       this.claudePollBusy = false;
+    }
+  }
+
+  /**
+   * The setting was turned off: forget what tracking collected, so no later save
+   * keeps it. A one-off command (no stored folder) is left alone. The timer stays,
+   * doing nothing, so turning the setting back on picks these tabs up again.
+   */
+  private dropTrackedResumes(): void {
+    for (const session of this.sessions) {
+      if (session.resumeCwd !== undefined) this.clearResume(session);
     }
   }
 
@@ -761,6 +774,7 @@ export class TerminalTabManager {
   /** Per-tab hooks for resume-on-restore: prompt/command markers and title-change polling. */
   private installClaudeTracking(session: TerminalSession, terminal: Terminal): void {
     const osc = terminal.parser.registerOscHandler(133, (data) => {
+      if (!this.resumeFeatureOn()) return false;
       if (data.startsWith("A")) {
         if (session.claude.onPromptStart()) this.clearResume(session);
       } else if (data.startsWith("B")) {
@@ -1327,7 +1341,7 @@ export class TerminalTabManager {
     opts: CreateTabOpts | undefined,
     spawnCwd: string,
     isDirectory: (p: string) => boolean
-  ): { resume: ResumeFields; sessionCwd: string; resumeDirUsed: boolean } {
+  ): { resume: ResumeFields; sessionCwd: string; resumeDirUsed: boolean; autoRun: boolean } {
     const feature = this.resumeFeatureOn();
     // Every way into a tab (saved layout, obsidian:// link, recents, picker) passes here, so the
     // command is normalised once: lower-case id, exact prefix, or dropped with a Notice.
@@ -1336,21 +1350,33 @@ export class TerminalTabManager {
     if (raw && !command) {
       console.warn("[lean-terminal] Claude session ID not valid. Not resumed.");
       new Notice("Claude session ID not valid. Not resumed.");
-      return { resume: NO_RESUME, sessionCwd: spawnCwd, resumeDirUsed: false };
+      return { resume: NO_RESUME, sessionCwd: spawnCwd, resumeDirUsed: false, autoRun: false };
+    }
+    // A command with a stored folder was collected while the setting was on. With
+    // the setting off it must not run: nothing would check for a live session.
+    if (!feature && opts?.resumeCwd !== undefined) {
+      return { resume: NO_RESUME, sessionCwd: spawnCwd, resumeDirUsed: false, autoRun: false };
     }
     const resume: ResumeFields = {
       resumeCommand: command,
       resumeCwd: feature ? opts?.resumeCwd : undefined,
       resumePid: feature && command ? opts?.resumePid : undefined,
     };
-    if (!command || !resume.resumeCwd) return { resume, sessionCwd: spawnCwd, resumeDirUsed: false };
+    if (!command || !resume.resumeCwd) {
+      // A picker or obsidian:// link command has no folder yet. With the setting on
+      // it gets the tab's, so that it counts as collected if the setting is turned off.
+      if (feature && command) resume.resumeCwd = opts?.cwd || spawnCwd;
+      return { resume, sessionCwd: spawnCwd, resumeDirUsed: false, autoRun: true };
+    }
     const plan = planTabCwd(resume.resumeCwd, this.cwd, isDirectory);
     if (plan.fellBack) {
       console.warn(`[lean-terminal] Claude folder not available: ${plan.stored}. Not resumed.`);
       new Notice(`Claude folder not available: ${plan.stored}. Not resumed.`);
-      return { resume: NO_RESUME, sessionCwd: spawnCwd, resumeDirUsed: false };
+      // The folder may only be late (a volume still mounting): keep the stored
+      // resume for the next restore and skip this one.
+      return { resume, sessionCwd: spawnCwd, resumeDirUsed: false, autoRun: false };
     }
-    return { resume, sessionCwd: plan.spawn, resumeDirUsed: true };
+    return { resume, sessionCwd: plan.spawn, resumeDirUsed: true, autoRun: true };
   }
 
   createTab(opts?: CreateTabOpts): TerminalSession {
@@ -1359,7 +1385,7 @@ export class TerminalTabManager {
     const name = opts?.name ?? `Terminal ${this.sessionCounter}`;
     const isDirectory = (p: string): boolean => requireNode("fs").statSync(p).isDirectory();
     const cwdPlan = planTabCwd(opts?.cwd, this.cwd, isDirectory);
-    const { resume, sessionCwd, resumeDirUsed } = this.planResumeSpawn(opts, cwdPlan.spawn, isDirectory);
+    const { resume, sessionCwd, resumeDirUsed, autoRun } = this.planResumeSpawn(opts, cwdPlan.spawn, isDirectory);
     if (cwdPlan.fellBack) {
       console.warn(`[lean-terminal] Folder not available: ${cwdPlan.stored}. Opened ${sessionCwd} instead.`);
       if (!resumeDirUsed) {
@@ -1458,7 +1484,7 @@ export class TerminalTabManager {
     // Install the auto-resume OSC listener before the PTY spawns so the first
     // prompt's OSC 133 A is caught. Any tab with a `resumeCommand` set runs it
     // once the shell is ready. Callers that don't want this just omit the field.
-    if (session.resumeCommand) {
+    if (session.resumeCommand && autoRun) {
       this.setupAutoResume(session, terminal);
     }
 
